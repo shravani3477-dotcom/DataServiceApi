@@ -1,0 +1,108 @@
+using DataServiceApi.Data;
+using DataServiceApi.Models;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
+
+namespace DataServiceApi.Services;
+
+public class ProductService
+{
+    private readonly IProductRepository _repo;
+    private readonly IMemoryCache _cache;
+    private readonly CacheSettings _settings;
+    private readonly ILogger<ProductService> _logger;
+
+    // One token controls every cached catalog entry, so a single write can evict them all
+    private CancellationTokenSource _catalogReset = new();
+
+    public ProductService(IProductRepository repo, IMemoryCache cache,
+        IOptions<CacheSettings> settings, ILogger<ProductService> logger)
+    {
+        _repo = repo;
+        _cache = cache;
+        _settings = settings.Value;
+        _logger = logger;
+    }
+
+    // Read-heavy: cached, DataSet-based
+    public async Task<CatalogResult> GetCatalogAsync(string? category)
+    {
+        var key = $"catalog:{category?.ToLowerInvariant() ?? "all"}";
+
+        var result = await GetOrAddAsync<CatalogResult>(
+            key,
+            TimeSpan.FromMinutes(_settings.CatalogExpirationMinutes),
+            () => Task.FromResult<CatalogResult?>(_repo.GetCatalog(category)),
+            linkToCatalogReset: true);
+
+        return result!;
+    }
+
+    // Cached single-item lookup
+    public Task<Product?> GetByIdAsync(int id) =>
+        GetOrAddAsync<Product>($"product:{id}", TimeSpan.FromMinutes(_settings.ProductExpirationMinutes),
+            async () => await _repo.GetByIdAsync(id), linkToCatalogReset: false);
+
+    public async Task<Product> CreateAsync(Product product)
+    {
+        product.Id = await _repo.CreateAsync(product);
+        InvalidateCatalog();
+        return product;
+    }
+
+    public async Task<bool> UpdateAsync(Product product)
+    {
+        var updated = await _repo.UpdateAsync(product);
+        if (updated) { _cache.Remove($"product:{product.Id}"); InvalidateCatalog(); }
+        return updated;
+    }
+
+    public async Task<bool> DeleteAsync(int id)
+    {
+        var deleted = await _repo.DeleteAsync(id);
+        if (deleted) { _cache.Remove($"product:{id}"); InvalidateCatalog(); }
+        return deleted;
+    }
+
+    public async Task<OrderResult> PlaceOrderAsync(CreateOrderRequest request)
+    {
+        var result = await _repo.PlaceOrderAsync(request);
+
+        // Stock changed, so cached stock values are now stale
+        foreach (var item in request.Items) _cache.Remove($"product:{item.ProductId}");
+        InvalidateCatalog();
+        return result;
+    }
+
+    // ---------------- helpers ----------------
+
+    private async Task<T?> GetOrAddAsync<T>(string key, TimeSpan expiry, Func<Task<T?>> factory, bool linkToCatalogReset)
+        where T : class
+    {
+        if (_cache.TryGetValue(key, out T? cached))
+        {
+            _logger.LogInformation("Cache HIT  {Key}", key);
+            return cached;
+        }
+
+        _logger.LogInformation("Cache MISS {Key}", key);
+        var value = await factory();
+
+        if (value is not null)   // do not cache "not found"
+        {
+            var options = new MemoryCacheEntryOptions().SetAbsoluteExpiration(expiry);
+            if (linkToCatalogReset)
+                options.AddExpirationToken(new CancellationChangeToken(_catalogReset.Token));
+            _cache.Set(key, value, options);
+        }
+        return value;
+    }
+
+    private void InvalidateCatalog()
+    {
+        var old = Interlocked.Exchange(ref _catalogReset, new CancellationTokenSource());
+        old.Cancel();
+        old.Dispose();
+    }
+}
