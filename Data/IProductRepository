@@ -1,0 +1,18 @@
+using DataServiceApi.Models;
+
+namespace DataServiceApi.Data;
+
+public interface IProductRepository
+{
+    // Connected model
+    Task<int> CreateAsync(Product product);
+    Task<Product?> GetByIdAsync(int id);
+    Task<bool> UpdateAsync(Product product);
+    Task<bool> DeleteAsync(int id);
+
+    // Disconnected model
+    CatalogResult GetCatalog(string? category);
+
+    // Transaction across multiple tables
+    Task<OrderResult> PlaceOrderAsync(CreateOrderRequest request);
+}
