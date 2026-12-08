@@ -1,0 +1,39 @@
+CREATE DATABASE ShopDb;
+GO
+USE ShopDb;
+GO
+
+CREATE TABLE Customers (
+    Id INT IDENTITY PRIMARY KEY,
+    FullName NVARCHAR(100) NOT NULL
+);
+
+CREATE TABLE Products (
+    Id INT IDENTITY PRIMARY KEY,
+    Name NVARCHAR(100) NOT NULL,
+    Category NVARCHAR(50) NOT NULL,
+    Price DECIMAL(10,2) NOT NULL CHECK (Price >= 0),
+    Stock INT NOT NULL CHECK (Stock >= 0)
+);
+
+CREATE TABLE Orders (
+    Id INT IDENTITY PRIMARY KEY,
+    CustomerId INT NOT NULL REFERENCES Customers(Id),
+    OrderDate DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    TotalAmount DECIMAL(12,2) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE OrderItems (
+    Id INT IDENTITY PRIMARY KEY,
+    OrderId INT NOT NULL REFERENCES Orders(Id),
+    ProductId INT NOT NULL REFERENCES Products(Id),
+    Quantity INT NOT NULL CHECK (Quantity > 0),
+    UnitPrice DECIMAL(10,2) NOT NULL
+);
+
+INSERT INTO Customers (FullName) VALUES (N'Test Customer');
+INSERT INTO Products (Name, Category, Price, Stock) VALUES
+(N'Wireless Mouse', N'Electronics', 599.00, 50),
+(N'Keyboard',       N'Electronics', 1299.00, 30),
+(N'Notebook',       N'Stationery',  60.00, 200),
+(N'Pen Pack',       N'Stationery',  120.00, 100);
