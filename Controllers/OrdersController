@@ -1,0 +1,32 @@
+using DataServiceApi.Models;
+using DataServiceApi.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+
+namespace DataServiceApi.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class OrdersController : ControllerBase
+{
+    private readonly ProductService _service;
+    public OrdersController(ProductService service) => _service = service;
+
+    // POST api/orders   (multi-table transaction)
+    [HttpPost]
+    public async Task<ActionResult<OrderResult>> Place(CreateOrderRequest request)
+    {
+        try
+        {
+            return Ok(await _service.PlaceOrderAsync(request));
+        }
+        catch (InvalidOperationException ex)              // out of stock / unknown product
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (SqlException ex) when (ex.Number == 547)   // foreign key violation (bad CustomerId)
+        {
+            return BadRequest(new { message = "Invalid customer or product reference." });
+        }
+    }
+}
