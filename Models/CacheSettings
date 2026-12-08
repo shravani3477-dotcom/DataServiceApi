@@ -1,0 +1,8 @@
+namespace DataServiceApi.Models;
+
+public class CacheSettings
+{
+    public const string SectionName = "CacheSettings";
+    public int CatalogExpirationMinutes { get; set; } = 5;
+    public int ProductExpirationMinutes { get; set; } = 2;
+}
